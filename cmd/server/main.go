@@ -2,6 +2,7 @@
 package main
 
 import (
+	_ "embed"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -14,6 +15,9 @@ import (
 )
 
 const maxSearchKm = 20
+
+//go:embed static/index.html
+var indexHTML []byte
 
 func main() {
 	dataPath := flag.String("data", "data/naps.json", "NAP inventory (JSON array)")
@@ -43,6 +47,10 @@ func main() {
 
 func routes(ix *locator.Index) http.Handler {
 	mux := http.NewServeMux()
+	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		_, _ = w.Write(indexHTML)
+	})
 	mux.HandleFunc("GET /health", func(w http.ResponseWriter, _ *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
 	})

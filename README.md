@@ -12,7 +12,7 @@ Barquisimeto, Venezuela, with about one in five full. No real network data is in
 
 ![Free ports per H3 cell, with a query and its nearest free NAP](docs/coverage.png)
 
-Live on Cloud Run: [nearest free NAP](https://nap-locator-h3-1065826013549.us-central1.run.app/nearest?lat=10.0822&lng=-69.3221) · [coverage GeoJSON](https://nap-locator-h3-1065826013549.us-central1.run.app/coverage)
+Live on Cloud Run: [interactive map](https://nap-locator-h3-1065826013549.us-central1.run.app/) · [nearest free NAP](https://nap-locator-h3-1065826013549.us-central1.run.app/nearest?lat=10.0822&lng=-69.3221) · [coverage GeoJSON](https://nap-locator-h3-1065826013549.us-central1.run.app/coverage)
 
 ## How it works
 
@@ -48,6 +48,7 @@ Port updates take a write lock and queries share a read lock (`sync.RWMutex`);
 |--------|------|------|
 | GET | `/nearest?lat=10.0678&lng=-69.3474&max_km=2` | Closest NAP with a free port (`max_km` up to 20, default 2) |
 | PUT | `/naps/{id}/ports` with `{"ports_free": 3}` | Record an install or a disconnection |
+| GET | `/` | Map: click anywhere to find the nearest free NAP |
 | GET | `/coverage` | GeoJSON hexagons with NAPs and free ports per cell |
 | GET | `/health` | Liveness (not `/healthz`: Cloud Run reserves paths ending in `z`) |
 

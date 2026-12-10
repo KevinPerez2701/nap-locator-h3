@@ -1,0 +1,99 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>NAP locator (H3)</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
+  integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="" />
+<style>
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; font: 15px/1.45 system-ui, -apple-system, 'Segoe UI', sans-serif; color: #0f172a; }
+  body { display: grid; grid-template-rows: auto 1fr; }
+  header { padding: 14px 18px; border-bottom: 1px solid #e2e8f0; display: flex; flex-wrap: wrap; gap: 8px 24px; align-items: center; }
+  h1 { font-size: 17px; margin: 0; }
+  header p { margin: 0; color: #475569; }
+  header a { color: #0f766e; }
+  button { font: inherit; padding: 6px 12px; border: 1px solid #0f766e; background: #0f766e; color: #fff; border-radius: 6px; cursor: pointer; }
+  button:focus-visible { outline: 3px solid #f59e0b; outline-offset: 2px; }
+  #map { min-height: 320px; }
+  #result { position: absolute; z-index: 1000; left: 12px; bottom: 24px; max-width: min(360px, calc(100% - 24px));
+            background: #fff; border-radius: 8px; padding: 10px 14px; box-shadow: 0 2px 12px rgba(15, 23, 42, .2); }
+  .legend { display: flex; gap: 12px; flex-wrap: wrap; color: #475569; font-size: 13px; }
+  .legend i { display: inline-block; width: 12px; height: 12px; border-radius: 2px; margin-right: 4px; vertical-align: -1px; }
+  main { position: relative; display: grid; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Closest fiber access point with a free port</h1>
+  <p>Click anywhere on the map. Synthetic data, indexed with Uber's H3 grid.
+    <a href="https://github.com/KevinPerez2701/nap-locator-h3">Code</a> ·
+    <a href="/nearest?lat=10.0822&amp;lng=-69.3221">Raw API</a></p>
+  <button type="button" id="random">Try a random point</button>
+  <div class="legend" aria-hidden="true">
+    <span><i style="background:#0d5e56"></i>many free ports</span>
+    <span><i style="background:#ccece6"></i>few</span>
+    <span><i style="background:#e5e7eb"></i>all full</span>
+  </div>
+</header>
+<main>
+  <div id="map" role="application" aria-label="Map of NAP coverage. Click to search."></div>
+  <div id="result" aria-live="polite">Loading coverage…</div>
+</main>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
+  integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+<script>
+  const result = document.getElementById('result');
+  const map = L.map('map').setView([10.0678, -69.3474], 13);
+  L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+    maxZoom: 19,
+    attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
+  }).addTo(map);
+
+  function color(free, top) {
+    if (free === 0) return '#e5e7eb';
+    const t = Math.sqrt(free / top);
+    const mix = (a, b) => Math.round(a + (b - a) * t);
+    return `rgb(${mix(204, 13)}, ${mix(236, 94)}, ${mix(230, 86)})`;
+  }
+
+  let bounds;
+  fetch('/coverage').then((r) => r.json()).then((fc) => {
+    const top = Math.max(...fc.features.map((f) => f.properties.free_ports));
+    const layer = L.geoJSON(fc, {
+      style: (f) => ({ fillColor: color(f.properties.free_ports, top), fillOpacity: 0.75, color: '#fff', weight: 1 }),
+    }).addTo(map);
+    bounds = layer.getBounds();
+    map.fitBounds(bounds);
+    result.textContent = `${fc.features.length} hexagons loaded. Click the map to find the nearest NAP with a free port.`;
+  }).catch(() => { result.textContent = 'Could not load coverage.'; });
+
+  const search = L.layerGroup().addTo(map);
+  async function query(lat, lng) {
+    search.clearLayers();
+    L.circleMarker([lat, lng], { radius: 7, color: '#fff', weight: 2, fillColor: '#c2410c', fillOpacity: 1 }).addTo(search);
+    const started = performance.now();
+    const res = await fetch(`/nearest?lat=${lat}&lng=${lng}&max_km=5`);
+    const ms = Math.round(performance.now() - started);
+    const body = await res.json();
+    if (!res.ok) {
+      result.textContent = `No NAP with a free port within 5 km (${body.error}).`;
+      return;
+    }
+    const n = body.nap;
+    L.polyline([[lat, lng], [n.lat, n.lng]], { color: '#c2410c', weight: 3 }).addTo(search);
+    L.circleMarker([n.lat, n.lng], { radius: 8, color: '#c2410c', weight: 3, fillColor: '#fff', fillOpacity: 1 }).addTo(search);
+    result.textContent = `${n.id} (feeder ${n.feeder}): ${(body.distance_km * 1000).toFixed(0)} m away, ` +
+      `${n.ports_free} of ${n.ports_total} ports free. Round trip ${ms} ms.`;
+  }
+
+  map.on('click', (e) => query(e.latlng.lat, e.latlng.lng));
+  document.getElementById('random').addEventListener('click', () => {
+    if (!bounds) return;
+    const sw = bounds.getSouthWest(), ne = bounds.getNorthEast();
+    query(sw.lat + Math.random() * (ne.lat - sw.lat), sw.lng + Math.random() * (ne.lng - sw.lng));
+  });
+</script>
+</body>
+</html>
