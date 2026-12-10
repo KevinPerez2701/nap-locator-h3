@@ -1,0 +1,65 @@
+# nap-locator-h3
+
+Finds the closest fiber access point (NAP) with a free port for a new customer, using
+[H3](https://h3geo.org/), Uber's hexagonal grid, as the spatial index.
+
+It is the question an FTTH installer asks before every install, and the same shape as
+"closest available driver to this rider": many points that move or change state, many
+queries, and an answer needed in microseconds.
+
+All data is synthetic. `data/generate_naps.py` invents 2,400 NAPs on 24 feeders around
+Barquisimeto, Venezuela, with about one in five full. No real network data is included.
+
+## How it works
+
+Every NAP is stored in the H3 cell (resolution 9, about 0.1 km²) that contains it. A query
+looks at the customer's cell, then ring 1 around it, then ring 2, and so on.
+
+Stopping at the first ring with a hit is wrong: a NAP just across the edge of the
+customer's cell can be closer than one at the far side of it. Before each ring the index
+computes the smallest distance any point of that ring could have (distance to the cell
+centre minus the cell's radius) and stops only when that bound is larger than the best
+match found so far. Anything outside the ring has to cross it, so the bound covers the
+rest of the search too.
+
+`TestNearestAcrossCellEdge` builds that exact case, and `TestNearestMatchesBruteForce`
+checks 1,500 random queries against a scan of every NAP. Replacing the bound with
+"stop at the first hit" makes both fail.
+
+Port updates take a write lock and queries share a read lock (`sync.RWMutex`);
+`go test -race` runs installs and lookups concurrently.
+
+## Numbers
+
+100,000 NAPs spread over 30 km, one query (`go test -bench . ./internal/locator`, Apple M5 Pro):
+
+| Method       | Time per query |
+|--------------|----------------|
+| H3 ring search | 8.9 µs |
+| Scan of every NAP | 1,426 µs |
+
+## API
+
+| Method | Path | Does |
+|--------|------|------|
+| GET | `/nearest?lat=10.0678&lng=-69.3474&max_km=2` | Closest NAP with a free port (`max_km` up to 20, default 2) |
+| PUT | `/naps/{id}/ports` with `{"ports_free": 3}` | Record an install or a disconnection |
+| GET | `/coverage` | GeoJSON hexagons with NAPs and free ports per cell |
+| GET | `/healthz` | Liveness |
+
+```bash
+go run ./cmd/server                       # listens on :8080, or $PORT
+curl 'localhost:8080/nearest?lat=10.0678&lng=-69.3474'
+go test -race ./...
+python3 data/generate_naps.py 5000 > data/naps.json   # regenerate the data
+```
+
+The Dockerfile builds a static binary on a distroless image, ready for Cloud Run.
+
+## Layout
+
+```
+cmd/server/          HTTP handlers and GeoJSON output
+internal/locator/    the H3 index, ring search, tests and benchmarks
+data/                synthetic data and its generator (Python, stdlib only)
+```
