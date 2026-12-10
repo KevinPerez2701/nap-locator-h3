@@ -12,6 +12,8 @@ Barquisimeto, Venezuela, with about one in five full. No real network data is in
 
 ![Free ports per H3 cell, with a query and its nearest free NAP](docs/coverage.png)
 
+Live on Cloud Run: [nearest free NAP](https://nap-locator-h3-1065826013549.us-central1.run.app/nearest?lat=10.0822&lng=-69.3221) · [coverage GeoJSON](https://nap-locator-h3-1065826013549.us-central1.run.app/coverage)
+
 ## How it works
 
 Every NAP is stored in the H3 cell (resolution 9, about 0.1 km²) that contains it. A query
@@ -47,7 +49,7 @@ Port updates take a write lock and queries share a read lock (`sync.RWMutex`);
 | GET | `/nearest?lat=10.0678&lng=-69.3474&max_km=2` | Closest NAP with a free port (`max_km` up to 20, default 2) |
 | PUT | `/naps/{id}/ports` with `{"ports_free": 3}` | Record an install or a disconnection |
 | GET | `/coverage` | GeoJSON hexagons with NAPs and free ports per cell |
-| GET | `/healthz` | Liveness |
+| GET | `/health` | Liveness (not `/healthz`: Cloud Run reserves paths ending in `z`) |
 
 ```bash
 go run ./cmd/server                       # listens on :8080, or $PORT
@@ -56,7 +58,8 @@ go test -race ./...
 python3 data/generate_naps.py 5000 > data/naps.json   # regenerate the data
 ```
 
-The Dockerfile builds a static binary on a distroless image, ready for Cloud Run.
+The Dockerfile builds a static binary on a distroless image (about 15 MB). Deploy with
+`gcloud run deploy nap-locator-h3 --source . --region us-central1 --allow-unauthenticated`.
 
 ## Layout
 

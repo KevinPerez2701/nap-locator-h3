@@ -22,7 +22,7 @@ func TestRoutes(t *testing.T) {
 		method, path, body string
 		want               int
 	}{
-		{"GET", "/healthz", "", 200},
+		{"GET", "/health", "", 200},
 		{"GET", "/nearest?lat=10.068&lng=-69.347", "", 200},
 		{"GET", "/nearest?lat=abc&lng=-69.347", "", 400},
 		{"GET", "/nearest?lat=10.068&lng=-69.347&max_km=500", "", 400},
