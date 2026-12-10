@@ -61,6 +61,7 @@ Port updates take a write lock and queries share a read lock (`sync.RWMutex`);
 go run ./cmd/server                       # listens on :8080, or $PORT
 curl 'localhost:8080/nearest?lat=10.0377&lng=-69.3146'
 go test -race ./...
+python3 scripts/smoke.py                  # 13 end-to-end checks against the live service
 python3 data/anonymize_kml.py network.kml > data/naps.json   # from a My Maps KML export
 ```
 
