@@ -10,6 +10,8 @@ queries, and an answer needed in microseconds.
 All data is synthetic. `data/generate_naps.py` invents 2,400 NAPs on 24 feeders around
 Barquisimeto, Venezuela, with about one in five full. No real network data is included.
 
+![Free ports per H3 cell, with a query and its nearest free NAP](docs/coverage.png)
+
 ## How it works
 
 Every NAP is stored in the H3 cell (resolution 9, about 0.1 km²) that contains it. A query
