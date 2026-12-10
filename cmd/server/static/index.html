@@ -27,9 +27,9 @@
 <body>
 <header>
   <h1>Closest fiber access point with a free port</h1>
-  <p>Click anywhere on the map. Synthetic data, indexed with Uber's H3 grid.
+  <p>Click anywhere on the map. Real network layout (anonymized), indexed with Uber's H3 grid.
     <a href="https://github.com/KevinPerez2701/nap-locator-h3">Code</a> ·
-    <a href="/nearest?lat=10.0822&amp;lng=-69.3221">Raw API</a></p>
+    <a href="/nearest?lat=10.0377&amp;lng=-69.3146">Raw API</a></p>
   <button type="button" id="random">Try a random point</button>
   <div class="legend" aria-hidden="true">
     <span><i style="background:#0d5e56"></i>many free ports</span>
@@ -45,7 +45,7 @@
   integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
 <script>
   const result = document.getElementById('result');
-  const map = L.map('map').setView([10.0678, -69.3474], 13);
+  const map = L.map('map').setView([10.0377, -69.3146], 15);
   L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
     maxZoom: 19,
     attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',

@@ -7,12 +7,15 @@ It is the question an FTTH installer asks before every install, and the same sha
 "closest available driver to this rider": many points that move or change state, many
 queries, and an answer needed in microseconds.
 
-All data is synthetic. `data/generate_naps.py` invents 2,400 NAPs on 24 feeders around
-Barquisimeto, Venezuela, with about one in five full. No real network data is included.
+The NAP positions come from a real FTTH distribution network I designed in Barquisimeto,
+Venezuela: 281 NAPs on one cable, grouped by the 7 fiber buffers (tube colours) that feed
+them. `data/anonymize_kml.py` publishes them anonymized: every point moves up to 10 m, names
+become `<buffer>-<number>`, and free ports are simulated (about one in five NAPs is full).
+The original map is not in the repository. Tests and benchmarks use their own random data.
 
-![Free ports per H3 cell, with a query and its nearest free NAP](docs/coverage.png)
+![Free ports per H3 cell on the anonymized network, with a query and its nearest free NAP](docs/coverage.png)
 
-Live on Cloud Run: [interactive map](https://nap-locator-h3-1065826013549.us-central1.run.app/) · [nearest free NAP](https://nap-locator-h3-1065826013549.us-central1.run.app/nearest?lat=10.0822&lng=-69.3221) · [coverage GeoJSON](https://nap-locator-h3-1065826013549.us-central1.run.app/coverage)
+Live on Cloud Run: [interactive map](https://nap-locator-h3-1065826013549.us-central1.run.app/) · [nearest free NAP](https://nap-locator-h3-1065826013549.us-central1.run.app/nearest?lat=10.0377&lng=-69.3146) · [coverage GeoJSON](https://nap-locator-h3-1065826013549.us-central1.run.app/coverage)
 
 ## How it works
 
@@ -35,7 +38,7 @@ Port updates take a write lock and queries share a read lock (`sync.RWMutex`);
 
 ## Numbers
 
-100,000 NAPs spread over 30 km, one query (`go test -bench . ./internal/locator`, Apple M5 Pro):
+100,000 random NAPs spread over 30 km, one query (`go test -bench . ./internal/locator`, Apple M5 Pro):
 
 | Method       | Time per query |
 |--------------|----------------|
@@ -46,7 +49,7 @@ Port updates take a write lock and queries share a read lock (`sync.RWMutex`);
 
 | Method | Path | Does |
 |--------|------|------|
-| GET | `/nearest?lat=10.0678&lng=-69.3474&max_km=2` | Closest NAP with a free port (`max_km` up to 20, default 2) |
+| GET | `/nearest?lat=10.0377&lng=-69.3146&max_km=2` | Closest NAP with a free port (`max_km` up to 20, default 2) |
 | PUT | `/naps/{id}/ports` with `{"ports_free": 3}` | Record an install or a disconnection |
 | GET | `/` | Map: click anywhere to find the nearest free NAP |
 | GET | `/coverage` | GeoJSON hexagons with NAPs and free ports per cell |
@@ -54,9 +57,9 @@ Port updates take a write lock and queries share a read lock (`sync.RWMutex`);
 
 ```bash
 go run ./cmd/server                       # listens on :8080, or $PORT
-curl 'localhost:8080/nearest?lat=10.0678&lng=-69.3474'
+curl 'localhost:8080/nearest?lat=10.0377&lng=-69.3146'
 go test -race ./...
-python3 data/generate_naps.py 5000 > data/naps.json   # regenerate the data
+python3 data/anonymize_kml.py network.kml > data/naps.json   # from a My Maps KML export
 ```
 
 The Dockerfile builds a static binary on a distroless image (about 15 MB). Deploy with
@@ -67,5 +70,5 @@ The Dockerfile builds a static binary on a distroless image (about 15 MB). Deplo
 ```
 cmd/server/          HTTP handlers and GeoJSON output
 internal/locator/    the H3 index, ring search, tests and benchmarks
-data/                synthetic data and its generator (Python, stdlib only)
+data/                anonymized network data and the script that made it (Python, stdlib)
 ```
