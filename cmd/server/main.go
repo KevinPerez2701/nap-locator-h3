@@ -9,6 +9,7 @@ import (
 	"log"
 	"net/http"
 	"os"
+	"sort"
 	"strconv"
 
 	"github.com/KevinPerez2701/nap-locator-h3/internal/locator"
@@ -70,12 +71,26 @@ func routes(ix *locator.Index) http.Handler {
 			}
 			maxKm = v
 		}
+		if r.URL.Query().Get("debug") == "1" {
+			nap, km, ok, tr := ix.NearestTrace(lat, lng, maxKm)
+			body := map[string]any{"search": traceJSON(tr)}
+			if ok {
+				body["nap"], body["distance_km"] = nap, km
+			}
+			writeJSON(w, http.StatusOK, body)
+			return
+		}
 		nap, km, ok := ix.Nearest(lat, lng, maxKm)
 		if !ok {
 			writeError(w, http.StatusNotFound, "no NAP with a free port within max_km")
 			return
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"nap": nap, "distance_km": km})
+	})
+	mux.HandleFunc("GET /naps", func(w http.ResponseWriter, _ *http.Request) {
+		naps := ix.All()
+		sort.Slice(naps, func(i, j int) bool { return naps[i].ID < naps[j].ID })
+		writeJSON(w, http.StatusOK, naps)
 	})
 	mux.HandleFunc("PUT /naps/{id}/ports", func(w http.ResponseWriter, r *http.Request) {
 		var body struct {
@@ -121,6 +136,30 @@ func coverageGeoJSON(stats []locator.CellStat) map[string]any {
 		})
 	}
 	return map[string]any{"type": "FeatureCollection", "features": features}
+}
+
+// traceJSON describes a search for the map: each ring's hexagons as
+// [lat, lng] outlines (Leaflet's order), its bound and whether it was searched.
+func traceJSON(t locator.Trace) map[string]any {
+	rings := make([]map[string]any, 0, len(t.Rings))
+	for _, r := range t.Rings {
+		cells := make([][][2]float64, 0, len(r.Cells))
+		for _, c := range r.Cells {
+			b, err := c.Boundary()
+			if err != nil {
+				continue
+			}
+			outline := make([][2]float64, 0, len(b))
+			for _, v := range b {
+				outline = append(outline, [2]float64{v.Lat, v.Lng})
+			}
+			cells = append(cells, outline)
+		}
+		rings = append(rings, map[string]any{
+			"k": r.K, "bound_km": r.BoundKm, "scanned": r.Scanned, "naps_checked": r.NAPsChecked, "cells": cells,
+		})
+	}
+	return map[string]any{"origin_cell": t.Origin.String(), "naps_checked": t.NAPsChecked, "stop": t.Stop, "rings": rings}
 }
 
 func writeJSON(w http.ResponseWriter, status int, v any) {

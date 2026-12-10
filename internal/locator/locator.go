@@ -63,11 +63,41 @@ func New(naps []NAP, res int) (*Index, error) {
 // ring it computes how close any point of that ring (or anything beyond it)
 // can possibly be, and stops only when that bound exceeds the best distance.
 func (ix *Index) Nearest(lat, lng, maxKm float64) (NAP, float64, bool) {
+	return ix.nearest(lat, lng, maxKm, nil)
+}
+
+// RingTrace records what the search did with one ring.
+type RingTrace struct {
+	K           int
+	Cells       []h3.Cell
+	BoundKm     float64 // closest any point of this ring (or beyond) can be
+	Scanned     bool    // false for the ring the bound ruled out
+	NAPsChecked int
+}
+
+// Trace explains one search, for the map's "show search" view.
+type Trace struct {
+	Origin      h3.Cell
+	Rings       []RingTrace
+	NAPsChecked int
+	Stop        string
+}
+
+// NearestTrace is Nearest plus a record of every ring it looked at.
+func (ix *Index) NearestTrace(lat, lng, maxKm float64) (NAP, float64, bool, Trace) {
+	var t Trace
+	n, km, ok := ix.nearest(lat, lng, maxKm, &t)
+	return n, km, ok, t
+}
+
+func (ix *Index) nearest(lat, lng, maxKm float64, t *Trace) (NAP, float64, bool) {
 	q := h3.NewLatLng(lat, lng)
 	origin, err := h3.LatLngToCell(q, ix.res)
 	if err != nil || !(maxKm > 0) || math.IsInf(maxKm, 1) { // an unbounded search never ends when no port is free
-
 		return NAP{}, 0, false
+	}
+	if t != nil {
+		t.Origin = origin
 	}
 
 	ix.mu.RLock()
@@ -84,10 +114,19 @@ func (ix *Index) Nearest(lat, lng, maxKm float64) (NAP, float64, bool) {
 		// cross it, so this bounds the rest of the search.
 		bound := ringLowerBoundKm(q, ring)
 		if bound > maxKm || bound >= bestKm {
+			if t != nil {
+				t.Rings = append(t.Rings, RingTrace{K: k, Cells: ring, BoundKm: bound})
+				t.Stop = "bound above max_km"
+				if bound >= bestKm {
+					t.Stop = "bound above best distance"
+				}
+			}
 			break
 		}
+		checked := 0
 		for _, cell := range ring {
 			for _, n := range ix.byCell[cell] {
+				checked++
 				if n.PortsFree == 0 {
 					continue
 				}
@@ -96,11 +135,26 @@ func (ix *Index) Nearest(lat, lng, maxKm float64) (NAP, float64, bool) {
 				}
 			}
 		}
+		if t != nil {
+			t.Rings = append(t.Rings, RingTrace{K: k, Cells: ring, BoundKm: bound, Scanned: true, NAPsChecked: checked})
+			t.NAPsChecked += checked
+		}
 	}
 	if best == nil || bestKm > maxKm {
 		return NAP{}, 0, false
 	}
 	return *best, bestKm, true
+}
+
+// All returns a copy of every NAP, for drawing them on a map.
+func (ix *Index) All() []NAP {
+	ix.mu.RLock()
+	defer ix.mu.RUnlock()
+	out := make([]NAP, 0, len(ix.byID))
+	for _, n := range ix.byID {
+		out = append(out, *n)
+	}
+	return out
 }
 
 // ringLowerBoundKm is the smallest possible distance from q to any point of the

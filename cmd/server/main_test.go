@@ -35,6 +35,8 @@ func TestRoutes(t *testing.T) {
 		{"PUT", "/naps/F01-N001/ports", `{"ports_free": 0}`, 200},
 		{"GET", "/nearest?lat=10.068&lng=-69.347", "", 404}, // the only NAP is now full
 		{"GET", "/coverage", "", 200},
+		{"GET", "/naps", "", 200},
+		{"GET", "/nearest?lat=10.068&lng=-69.347&debug=1", "", 200}, // a trace even when nothing is found
 	}
 	for _, tc := range tests {
 		rec := httptest.NewRecorder()

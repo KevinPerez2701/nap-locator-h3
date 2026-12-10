@@ -229,3 +229,38 @@ func BenchmarkNearestBruteForce(b *testing.B) {
 		bruteNearest(naps, q[0], q[1], 5)
 	}
 }
+
+// The trace of the cell-edge case: ring 0 and ring 1 are searched, ring 2 is
+// ruled out by the bound, and the answer matches the untraced search.
+func TestNearestTrace(t *testing.T) {
+	cell, _ := h3.LatLngToCell(h3.NewLatLng(baseLat, baseLng), res)
+	c, _ := cell.LatLng()
+	b, _ := cell.Boundary()
+	mid := h3.NewLatLng((b[0].Lat+b[1].Lat)/2, (b[0].Lng+b[1].Lng)/2)
+	at := func(f float64) h3.LatLng {
+		return h3.NewLatLng(c.Lat+f*(mid.Lat-c.Lat), c.Lng+f*(mid.Lng-c.Lng))
+	}
+	q, inside, across := at(0.9), at(-0.5), at(1.1)
+	ix := mustIndex(t, []NAP{
+		{ID: "same-cell", Lat: inside.Lat, Lng: inside.Lng, PortsTotal: 16, PortsFree: 1},
+		{ID: "next-cell", Lat: across.Lat, Lng: across.Lng, PortsTotal: 16, PortsFree: 1},
+	})
+
+	got, km, ok, tr := ix.NearestTrace(q.Lat, q.Lng, 5)
+	want, wantKm, _ := ix.Nearest(q.Lat, q.Lng, 5)
+	if !ok || got.ID != want.ID || km != wantKm {
+		t.Fatalf("trace answer %q %.4f differs from Nearest %q %.4f", got.ID, km, want.ID, wantKm)
+	}
+	if tr.Origin != cell || len(tr.Rings) != 3 {
+		t.Fatalf("want origin %v and 3 rings, got %v and %d", cell, tr.Origin, len(tr.Rings))
+	}
+	if !tr.Rings[0].Scanned || !tr.Rings[1].Scanned || tr.Rings[2].Scanned {
+		t.Fatalf("want rings 0 and 1 scanned, ring 2 ruled out: %+v", tr.Rings)
+	}
+	if len(tr.Rings[1].Cells) != 6 || tr.NAPsChecked != 2 || tr.Stop != "bound above best distance" {
+		t.Fatalf("got %d cells in ring 1, %d NAPs checked, stop %q", len(tr.Rings[1].Cells), tr.NAPsChecked, tr.Stop)
+	}
+	if tr.Rings[2].BoundKm < km {
+		t.Fatalf("ring 2 bound %.4f must be at least the best distance %.4f", tr.Rings[2].BoundKm, km)
+	}
+}

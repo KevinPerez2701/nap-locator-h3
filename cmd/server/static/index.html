@@ -10,18 +10,23 @@
   * { box-sizing: border-box; }
   html, body { margin: 0; height: 100%; font: 15px/1.45 system-ui, -apple-system, 'Segoe UI', sans-serif; color: #0f172a; }
   body { display: grid; grid-template-rows: auto 1fr; }
-  header { padding: 14px 18px; border-bottom: 1px solid #e2e8f0; display: flex; flex-wrap: wrap; gap: 8px 24px; align-items: center; }
+  header { padding: 12px 18px; border-bottom: 1px solid #e2e8f0; display: flex; flex-wrap: wrap; gap: 8px 22px; align-items: center; }
   h1 { font-size: 17px; margin: 0; }
   header p { margin: 0; color: #475569; }
   header a { color: #0f766e; }
   button { font: inherit; padding: 6px 12px; border: 1px solid #0f766e; background: #0f766e; color: #fff; border-radius: 6px; cursor: pointer; }
-  button:focus-visible { outline: 3px solid #f59e0b; outline-offset: 2px; }
+  button:focus-visible, input:focus-visible { outline: 3px solid #f59e0b; outline-offset: 2px; }
+  label { display: inline-flex; gap: 6px; align-items: center; cursor: pointer; }
   #map { min-height: 320px; }
-  #result { position: absolute; z-index: 1000; left: 12px; bottom: 24px; max-width: min(360px, calc(100% - 24px));
+  main { position: relative; display: grid; }
+  #result { position: absolute; z-index: 1000; left: 12px; bottom: 24px; max-width: min(430px, calc(100% - 24px));
             background: #fff; border-radius: 8px; padding: 10px 14px; box-shadow: 0 2px 12px rgba(15, 23, 42, .2); }
+  #result p { margin: 0 0 6px; }
+  #result p:last-child { margin: 0; }
+  #result ol { margin: 4px 0 0; padding-left: 18px; color: #334155; font-size: 14px; }
   .legend { display: flex; gap: 12px; flex-wrap: wrap; color: #475569; font-size: 13px; }
   .legend i { display: inline-block; width: 12px; height: 12px; border-radius: 2px; margin-right: 4px; vertical-align: -1px; }
-  main { position: relative; display: grid; }
+  .legend i.dot { border-radius: 50%; }
 </style>
 </head>
 <body>
@@ -29,12 +34,15 @@
   <h1>Closest fiber access point with a free port</h1>
   <p>Click anywhere on the map. Real network layout (anonymized), indexed with Uber's H3 grid.
     <a href="https://github.com/KevinPerez2701/nap-locator-h3">Code</a> ·
-    <a href="/nearest?lat=10.0377&amp;lng=-69.3146">Raw API</a></p>
+    <a href="/nearest?lat=10.0377&amp;lng=-69.3146&amp;debug=1">Raw API</a></p>
   <button type="button" id="random">Try a random point</button>
+  <label><input type="checkbox" id="trace" checked /> Show search</label>
   <div class="legend" aria-hidden="true">
     <span><i style="background:#0d5e56"></i>many free ports</span>
     <span><i style="background:#ccece6"></i>few</span>
     <span><i style="background:#e5e7eb"></i>all full</span>
+    <span class="nap-key"><i class="dot" style="background:#16a34a"></i>NAP with free ports</span>
+    <span class="nap-key"><i class="dot" style="background:#94a3b8"></i>full NAP</span>
   </div>
 </header>
 <main>
@@ -45,11 +53,15 @@
   integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
 <script>
   const result = document.getElementById('result');
+  const traceBox = document.getElementById('trace');
   const map = L.map('map').setView([10.0377, -69.3146], 15);
   L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
     maxZoom: 19,
     attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
   }).addTo(map);
+
+  const RING_COLORS = ['#c2410c', '#7c3aed', '#0369a1', '#be185d', '#4d7c0f'];
+  const fmtM = (km) => `${Math.round(km * 1000)} m`;
 
   function color(free, top) {
     if (free === 0) return '#e5e7eb';
@@ -59,36 +71,84 @@
   }
 
   let bounds;
-  fetch('/coverage').then((r) => r.json()).then((fc) => {
-    const top = Math.max(...fc.features.map((f) => f.properties.free_ports));
-    const layer = L.geoJSON(fc, {
-      style: (f) => ({ fillColor: color(f.properties.free_ports, top), fillOpacity: 0.75, color: '#fff', weight: 1 }),
-    }).addTo(map);
-    bounds = layer.getBounds();
-    map.fitBounds(bounds);
-    result.textContent = `${fc.features.length} hexagons loaded. Click the map to find the nearest NAP with a free port.`;
-  }).catch(() => { result.textContent = 'Could not load coverage.'; });
-
+  let coverage;
+  const naps = L.layerGroup();
   const search = L.layerGroup().addTo(map);
+  let last;
+
+  function applyTraceMode() {
+    const on = traceBox.checked;
+    coverage?.setStyle({ fillOpacity: on ? 0.35 : 0.75 });
+    if (on) naps.addTo(map); else naps.remove();
+    document.querySelectorAll('.nap-key').forEach((el) => { el.hidden = !on; });
+    if (last) query(...last);
+  }
+
+  Promise.all([fetch('/coverage').then((r) => r.json()), fetch('/naps').then((r) => r.json())]).then(([fc, all]) => {
+    const top = Math.max(...fc.features.map((f) => f.properties.free_ports));
+    coverage = L.geoJSON(fc, {
+      style: (f) => ({ fillColor: color(f.properties.free_ports, top), fillOpacity: 0.75, color: '#fff', weight: 1 }),
+      interactive: false,
+    }).addTo(map);
+    all.forEach((n) => L.circleMarker([n.lat, n.lng], {
+      radius: 3.5, weight: 0, fillOpacity: 0.9, fillColor: n.ports_free > 0 ? '#16a34a' : '#94a3b8', interactive: false,
+    }).addTo(naps));
+    bounds = coverage.getBounds();
+    map.fitBounds(bounds);
+    applyTraceMode();
+    result.textContent = `${fc.features.length} hexagons and ${all.length} NAPs loaded. Click the map to find the nearest NAP with a free port.`;
+  }).catch(() => { result.textContent = 'Could not load the map data.'; });
+
+  function drawTrace(s) {
+    s.rings.forEach((ring) => {
+      const c = ring.scanned ? RING_COLORS[ring.k % RING_COLORS.length] : '#475569';
+      ring.cells.forEach((outline) => L.polygon(outline, {
+        color: c, weight: ring.scanned ? 2 : 1.5, dashArray: ring.scanned ? null : '5 5',
+        fillColor: c, fillOpacity: ring.scanned ? 0.12 : 0, interactive: false,
+      }).addTo(search));
+    });
+  }
+
+  function explain(s, body) {
+    const lines = s.rings.map((r) => r.scanned
+      ? `Ring ${r.k} (${r.cells.length} ${r.cells.length === 1 ? 'cell' : 'cells'}): could be as close as ${fmtM(r.bound_km)}, so searched. ${r.naps_checked} NAPs checked.`
+      : `Ring ${r.k}: nothing there can be closer than ${fmtM(r.bound_km)}` +
+        (body.nap ? `, and the best is ${fmtM(body.distance_km)}. Stopped.` : `, beyond the 5 km limit. Stopped.`));
+    const cells = s.rings.filter((r) => r.scanned).reduce((sum, r) => sum + r.cells.length, 0);
+    const head = body.nap
+      ? `<p><b>${body.nap.id}</b>: ${fmtM(body.distance_km)} away, ${body.nap.ports_free} of ${body.nap.ports_total} ports free.</p>`
+      : '<p>No NAP with a free port within 5 km.</p>';
+    return `${head}<p>Searched ${cells} cells and ${s.naps_checked} NAPs instead of all of them:</p>` +
+      `<ol start="0">${lines.map((l) => `<li>${l}</li>`).join('')}</ol>`;
+  }
+
   async function query(lat, lng) {
+    last = [lat, lng];
     search.clearLayers();
-    L.circleMarker([lat, lng], { radius: 7, color: '#fff', weight: 2, fillColor: '#c2410c', fillOpacity: 1 }).addTo(search);
+    const traced = traceBox.checked;
     const started = performance.now();
-    const res = await fetch(`/nearest?lat=${lat}&lng=${lng}&max_km=5`);
+    const res = await fetch(`/nearest?lat=${lat}&lng=${lng}&max_km=5${traced ? '&debug=1' : ''}`);
     const ms = Math.round(performance.now() - started);
     const body = await res.json();
-    if (!res.ok) {
-      result.textContent = `No NAP with a free port within 5 km (${body.error}).`;
-      return;
+    if (traced) drawTrace(body.search);
+    L.circleMarker([lat, lng], { radius: 7, color: '#fff', weight: 2, fillColor: '#c2410c', fillOpacity: 1 }).addTo(search);
+    if (body.nap) {
+      const n = body.nap;
+      L.polyline([[lat, lng], [n.lat, n.lng]], { color: '#c2410c', weight: 3 }).addTo(search);
+      L.circleMarker([n.lat, n.lng], { radius: 8, color: '#c2410c', weight: 3, fillColor: '#fff', fillOpacity: 1 }).addTo(search);
     }
-    const n = body.nap;
-    L.polyline([[lat, lng], [n.lat, n.lng]], { color: '#c2410c', weight: 3 }).addTo(search);
-    L.circleMarker([n.lat, n.lng], { radius: 8, color: '#c2410c', weight: 3, fillColor: '#fff', fillOpacity: 1 }).addTo(search);
-    result.textContent = `${n.id} (feeder ${n.feeder}): ${(body.distance_km * 1000).toFixed(0)} m away, ` +
-      `${n.ports_free} of ${n.ports_total} ports free. Round trip ${ms} ms.`;
+    if (traced) {
+      result.innerHTML = explain(body.search, body) + `<p>Round trip ${ms} ms (mostly network).</p>`;
+    } else if (body.nap) {
+      result.textContent = `${body.nap.id}: ${fmtM(body.distance_km)} away, ${body.nap.ports_free} of ` +
+        `${body.nap.ports_total} ports free. Round trip ${ms} ms.`;
+    } else {
+      result.textContent = 'No NAP with a free port within 5 km.';
+    }
   }
 
   map.on('click', (e) => query(e.latlng.lat, e.latlng.lng));
+  traceBox.addEventListener('change', applyTraceMode);
   document.getElementById('random').addEventListener('click', () => {
     if (!bounds) return;
     const sw = bounds.getSouthWest(), ne = bounds.getNorthEast();

@@ -50,8 +50,10 @@ Port updates take a write lock and queries share a read lock (`sync.RWMutex`);
 | Method | Path | Does |
 |--------|------|------|
 | GET | `/nearest?lat=10.0377&lng=-69.3146&max_km=2` | Closest NAP with a free port (`max_km` up to 20, default 2) |
+| GET | `/nearest?...&debug=1` | Same, plus every ring searched: its hexagons, its distance bound, NAPs checked, and why the search stopped |
+| GET | `/naps` | Every NAP, for drawing |
 | PUT | `/naps/{id}/ports` with `{"ports_free": 3}` | Record an install or a disconnection |
-| GET | `/` | Map: click anywhere to find the nearest free NAP |
+| GET | `/` | Map: click anywhere to find the nearest free NAP; "Show search" draws the rings it searched |
 | GET | `/coverage` | GeoJSON hexagons with NAPs and free ports per cell |
 | GET | `/health` | Liveness (not `/healthz`: Cloud Run reserves paths ending in `z`) |
 
